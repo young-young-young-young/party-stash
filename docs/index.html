@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <title>DnD Danshui stash</title>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </head>
 <body>
   <header class="masthead">
@@ -39,9 +39,10 @@
         <fieldset id="loot-fields" disabled>
           <legend class="visually-hidden">New loot</legend>
           <label for="item-search">Find a D&D 2024 item</label>
-          <input id="item-search" type="search" placeholder="Search by item name" autocomplete="off" maxlength="120" aria-controls="matches">
-          <ul id="matches" class="matches" hidden></ul>
+          <input id="item-search" type="search" placeholder="Search by name or category" autocomplete="off" maxlength="120" aria-controls="matches">
           <p id="search-message" class="muted" role="status" hidden></p>
+          <ul id="matches" class="matches" aria-label="Matching items" hidden></ul>
+          <button id="more-matches" class="text-button" type="button" aria-controls="matches" hidden>Show more results</button>
           <div id="selection" class="selection" hidden>
             <strong id="selected-name"></strong>
             <p id="selected-description"></p>

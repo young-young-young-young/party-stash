@@ -5,6 +5,8 @@ const inventory = $('inventory');
 const form = $('loot-form');
 const search = $('item-search');
 const matches = $('matches');
+const moreMatches = $('more-matches');
+const catalogPageSize = 48;
 const dialog = $('use-dialog');
 const confirm = $('confirm-use');
 const shown = new Set();
@@ -35,6 +37,8 @@ const formCategories = ['Adventuring gear', 'Armor', 'Gems & valuables', 'Magic 
 let items = [];
 let catalog = [];
 let catalogPromise;
+let catalogMatches = [];
+let catalogSearchVersion = 0;
 let selection;
 let pendingItem;
 let manualMode = false;
@@ -330,7 +334,9 @@ function loadCatalog() {
         return response.json();
       })
       .then(entries => {
-        catalog = entries.map(([name, category, description, source]) => ({ name, category, description, source, search: searchText(name) }));
+        catalog = entries.map(([name, category, description, source]) => ({
+          name, category, description, source, search: searchText(name), searchCategory: searchText(category)
+        }));
         if (hasInventory) render();
         return catalog;
       })
@@ -354,7 +360,7 @@ function select(entry) {
   }
   selection = entry;
   search.value = entry.name;
-  matches.hidden = true;
+  clearSearchResults();
   $('selection').hidden = false;
   $('selected-name').textContent = entry.name;
   $('selected-description').textContent = entry.description;
@@ -369,39 +375,58 @@ async function searchCatalog() {
   $('selection').hidden = true;
   $('rules-lookup').href = lookupLink(search.value);
   $('rules-lookup').textContent = 'Browse D&D Beyond ↗';
+  clearSearchResults();
   const query = searchText(search.value);
-  if (query.length < 2 || manualMode) {
-    matches.hidden = true;
-    announce('search-message', '');
-    return;
-  }
+  if (query.length < 2 || manualMode) return;
+  const searchVersion = catalogSearchVersion;
   try {
     const entries = await loadCatalog();
-    if (manualMode || searchText(search.value) !== query) return;
+    if (searchVersion !== catalogSearchVersion) return;
     const terms = query.split(' ');
-    const results = entries.filter(item => terms.every(term => item.search.includes(term)))
-      .sort((a, b) => rank(a, query) - rank(b, query) || collator.compare(a.name, b.name)).slice(0, 8);
-    matches.replaceChildren(...results.map(entry => {
-      const li = node('li');
-      const button = node('button', '', entry.name);
-      button.type = 'button';
-      button.append(node('small', '', entry.description ? entry.category : `${entry.category} · Rulebook reference`));
-      button.addEventListener('click', () => select(entry));
-      li.append(button);
-      return li;
-    }));
-    matches.hidden = !results.length;
-    announce('search-message', results.length ? '' : 'No catalog match. Search D&D Beyond or enter the item manually.');
+    catalogMatches = entries.filter(item => terms.every(term => item.search.includes(term) || item.searchCategory.includes(term)))
+      .sort((a, b) => rank(a, query) - rank(b, query) || collator.compare(a.name, b.name));
+    if (catalogMatches.length) showSearchResults();
+    else announce('search-message', 'No catalog match. Search D&D Beyond or enter the item manually.');
   } catch (_) {
-    if (!manualMode && searchText(search.value) === query) announce('search-message', 'Catalog unavailable. Enter the item manually.', true);
+    if (searchVersion === catalogSearchVersion) announce('search-message', 'Catalog unavailable. Enter the item manually.', true);
   }
+}
+
+function clearSearchResults() {
+  catalogSearchVersion += 1;
+  catalogMatches = [];
+  matches.hidden = true;
+  matches.replaceChildren();
+  moreMatches.hidden = true;
+  announce('search-message', '');
+}
+
+function showSearchResults(focusNew = false) {
+  const start = matches.children.length;
+  const nextPage = catalogMatches.slice(start, start + catalogPageSize).map(entry => {
+    const li = node('li');
+    const button = node('button', '', entry.name);
+    button.type = 'button';
+    button.append(node('small', '', entry.description ? entry.category : `${entry.category} · Rulebook reference`));
+    button.addEventListener('click', () => select(entry));
+    li.append(button);
+    return li;
+  });
+  matches.append(...nextPage);
+  matches.hidden = false;
+  const shownCount = matches.children.length;
+  const total = catalogMatches.length;
+  moreMatches.hidden = shownCount === total;
+  announce('search-message', shownCount < total ? `Showing ${shownCount} of ${total} matches` : `${total} ${total === 1 ? 'match' : 'matches'}`);
+  if (focusNew) nextPage[0]?.firstElementChild.focus();
 }
 
 function rank(item, query) {
   if (item.search === query) return 0;
-  if (item.search.startsWith(`${query} `)) return 1;
-  if (item.search.startsWith(query)) return 2;
-  return 3;
+  if (item.searchCategory === query) return 1;
+  if (item.search.startsWith(`${query} `)) return 2;
+  if (item.search.startsWith(query)) return 3;
+  return 4;
 }
 
 function setManual(enabled) {
@@ -419,13 +444,13 @@ function setManual(enabled) {
     $('rules-lookup').href = lookupLink($('custom-name').value);
     selection = null;
     $('selection').hidden = true;
-    matches.hidden = true;
-    announce('search-message', '');
+    clearSearchResults();
     if (!$('item-category').value) $('item-category').value = 'Adventuring gear';
   }
 }
 
 search.addEventListener('input', () => void searchCatalog());
+moreMatches.addEventListener('click', () => showSearchResults(true));
 $('custom-name').addEventListener('input', () => {
   $('rules-lookup').href = lookupLink($('custom-name').value);
   $('rules-lookup').textContent = 'Browse D&D Beyond ↗';
@@ -473,8 +498,7 @@ form.addEventListener('submit', async event => {
     setManual(false);
     selection = null;
     $('selection').hidden = true;
-    matches.hidden = true;
-    announce('search-message', '');
+    clearSearchResults();
     announce('loot-message', `Added ${quantity} × ${name}.`);
   } catch (error) {
     announce('loot-message', error.message, true);

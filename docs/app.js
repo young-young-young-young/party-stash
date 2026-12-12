@@ -14,6 +14,11 @@ const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 const aliases = {
   'kit of cartography': 'Cartographer’s Tools',
   'pints of oil': 'Oil',
+  'potion': 'Potion of Healing',
+  'potion (normal)': 'Potion of Healing',
+  'potion (greater)': 'Potion of Healing (Greater)',
+  'potion (superior)': 'Potion of Healing (Superior)',
+  'potion (supreme)': 'Potion of Healing (Supreme)',
   'rubies': 'Ruby'
 };
 const establishedDescriptions = {
@@ -60,6 +65,17 @@ function key(value) {
   return value.normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
 }
 
+function catalogKey(name) {
+  const normalized = key(name);
+  return Object.hasOwn(aliases, normalized) ? key(aliases[normalized]) : normalized;
+}
+
+function existingCatalogItem(name, category) {
+  const target = catalogKey(name);
+  return items.find(item => catalogKey(item.name) === target &&
+    (!category || !item.category || key(item.category) === key(category)));
+}
+
 function searchText(value) {
   return key(value).replace(/[^a-z0-9+]+/g, ' ').trim();
 }
@@ -70,12 +86,12 @@ function itemId(item) {
 
 function describe(item) {
   const name = key(item.name);
-  const catalogName = key(aliases[name] || item.name);
+  const catalogName = catalogKey(item.name);
   const entry = catalog.find(candidate => key(candidate.name) === catalogName);
   const facts = establishedDescriptions[name] || entry?.description || '';
   const note = item.description;
   if (!facts) return note || 'No description recorded.';
-  if (!note || key(note) === key(facts)) return facts;
+  if (!note || key(note) === 'potion type not specified' || key(note) === key(facts)) return facts;
   return `${note}\n\n2024 rules · ${facts}`;
 }
 
@@ -364,8 +380,7 @@ function select(entry) {
   $('selection').hidden = false;
   $('selected-name').textContent = entry.name;
   $('selected-description').textContent = entry.description;
-  const otherName = Object.keys(aliases).find(alias => key(aliases[alias]) === key(entry.name));
-  const existing = items.find(item => key(item.name) === key(entry.name) || key(item.name) === otherName);
+  const existing = existingCatalogItem(entry.name);
   $('item-category').value = existing ? groupName(existing) : entry.category;
   $('quantity').focus();
 }
@@ -490,7 +505,7 @@ form.addEventListener('submit', async event => {
     return;
   }
   const quantity = Number($('quantity').value);
-  const otherName = manualMode ? '' : Object.keys(aliases).find(alias => key(aliases[alias]) === key(name)) || '';
+  const otherName = manualMode ? '' : existingCatalogItem(name, category)?.name || '';
   announce('loot-message', 'Saving…');
   try {
     await write({ action: 'add', name, category, quantity, description, existingName: otherName });

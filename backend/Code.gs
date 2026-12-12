@@ -1,4 +1,5 @@
 const stashColumns = ['Category', 'Item', 'Qty', 'Estimated total (GP)', 'Origin', 'Effects / notes'];
+const logColumns = ['Time (Taipei)', 'Action', 'Item', 'Category', 'Quantity changed', 'Quantity after'];
 const firstItemRow = 5;
 
 function doGet() {
@@ -23,10 +24,12 @@ function doPost(event) {
     return locked(() => {
       const sheet = inventorySheet();
       const rows = removeEmptyStock(sheet, readRows(sheet));
-      if (request.action === 'use') useItem(sheet, rows, request);
-      else addItem(sheet, rows, request);
-      SpreadsheetApp.flush();
-      return inventoryPayload(readRows(sheet));
+      const change = request.action === 'use' ? useItem(sheet, rows, request) : addItem(sheet, rows, request);
+      commitChange(sheet, change);
+      const previous = rows.findIndex(item => item.row === change.item.row);
+      if (previous === -1) rows.push(change.item);
+      else rows[previous] = change.item;
+      return inventoryPayload(rows);
     });
   });
 }
@@ -88,11 +91,11 @@ function useItem(sheet, rows, request) {
   const target = matches.length === 1 ? matches[0] : matches.find(item => item.row === request.row);
   const quantity = Number(target && target.quantity);
   if (!Number.isSafeInteger(quantity) || quantity < 1) throw new StashError('This item is no longer available.');
+  const item = { ...target, quantity: quantity - 1 };
   if (quantity === 1) {
-    sheet.getRange(target.row, 1, 1, stashColumns.length).clearContent();
-  } else {
-    writeQuantity(sheet, target, quantity - 1);
+    return { item, column: 1, values: Array(stashColumns.length).fill(null), action: 'Used', amount: 1 };
   }
+  return { item, ...quantityChange(sheet, target, item.quantity), action: 'Used', amount: 1 };
 }
 
 function addItem(sheet, rows, request) {
@@ -109,25 +112,70 @@ function addItem(sheet, rows, request) {
     if (!Number.isSafeInteger(before) || before < 1 || !Number.isSafeInteger(before + quantity)) {
       throw new StashError('Check this item’s quantity in the sheet before adding to it.');
     }
-    writeQuantity(sheet, target, before + quantity);
-    return;
+    const item = { ...target, quantity: before + quantity };
+    return { item, ...quantityChange(sheet, target, item.quantity), action: 'Added', amount: quantity };
   }
   const openRow = rows.find(item => item.blank);
   const row = openRow ? openRow.row : Math.max(firstItemRow, sheet.getLastRow() + 1);
-  if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
-  sheet.getRange(row, 1, 1, stashColumns.length).setValues([[
-    literal(category), literal(name), quantity, '', '', literal(description)
-  ]]);
+  return {
+    item: { row, name, category, quantity, description },
+    column: 1,
+    values: [category, name, quantity, null, null, description],
+    action: 'Added',
+    amount: quantity
+  };
 }
 
-function writeQuantity(sheet, item, quantity) {
-  const range = sheet.getRange(item.row, 3, 1, 2);
-  if (typeof item.value === 'number' && !range.getCell(1, 2).getFormula()) {
+function quantityChange(sheet, item, quantity) {
+  if (typeof item.value === 'number' && !sheet.getRange(item.row, 4).getFormula()) {
     const estimate = Math.round(item.value * quantity / Number(item.quantity) * 100) / 100;
-    range.setValues([[quantity, estimate]]);
-  } else {
-    range.getCell(1, 1).setValue(quantity);
+    return { column: 3, values: [quantity, estimate] };
   }
+  return { column: 3, values: [quantity] };
+}
+
+function commitChange(sheet, change) {
+  const book = sheet.getParent();
+  const log = book.getSheetByName('Inventory Log');
+  const headers = log?.getRange(1, 1, 1, logColumns.length).getValues()[0];
+  if (!headers || !logColumns.every((label, index) => label === String(headers[index]).trim())) {
+    throw new StashError('The Inventory Log tab or its headers are missing.');
+  }
+
+  const { item, column, values, action, amount } = change;
+  const sheetId = sheet.getSheetId();
+  const requests = [];
+  if (item.row > sheet.getMaxRows()) {
+    requests.push({ appendDimension: { sheetId, dimension: 'ROWS', length: item.row - sheet.getMaxRows() } });
+  }
+  requests.push({
+    updateCells: {
+      start: { sheetId, rowIndex: item.row - 1, columnIndex: column - 1 },
+      rows: [{ values: values.map(valueCell) }],
+      fields: 'userEnteredValue'
+    }
+  });
+  const time = Utilities.formatDate(new Date(), 'Asia/Taipei', "yyyy-MM-dd'T'HH:mm:ss'Z'");
+  const serial = (Date.parse(time) - Date.UTC(1899, 11, 30)) / 86400000;
+  const timestamp = {
+    ...valueCell(serial),
+    userEnteredFormat: { numberFormat: { type: 'DATE_TIME', pattern: 'yyyy-mm-dd hh:mm:ss' } }
+  };
+  requests.push({
+    appendCells: {
+      sheetId: log.getSheetId(),
+      rows: [{ values: [timestamp, ...[action, item.name, item.category, amount, item.quantity].map(valueCell)] }],
+      fields: 'userEnteredValue,userEnteredFormat.numberFormat'
+    }
+  });
+  // The Sheets API commits the stock update and its log row together.
+  Sheets.Spreadsheets.batchUpdate({ requests }, book.getId());
+}
+
+function valueCell(value) {
+  if (value === null) return {};
+  const userEnteredValue = typeof value === 'number' ? { numberValue: value } : { stringValue: value };
+  return { userEnteredValue };
 }
 
 function field(value, max, label, optional) {
@@ -137,10 +185,6 @@ function field(value, max, label, optional) {
     throw new StashError(`${label} is invalid.`);
   }
   return trimmed;
-}
-
-function literal(value) {
-  return /^[=+\-@']/.test(value) ? `'${value}` : value;
 }
 
 function normalize(value) {

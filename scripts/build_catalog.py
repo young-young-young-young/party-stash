@@ -7,11 +7,17 @@ from pathlib import Path
 
 
 EXTRAS = [
+    ("Potion of Healing", "Potions", "As a Bonus Action, drink this potion or administer it to a creature within 5 feet. The drinker regains 2d4 + 2 Hit Points."),
     ("Potion of Healing (Greater)", "Potions", "As a Bonus Action, drink this potion or administer it to a creature within 5 feet. The drinker regains 4d4 + 4 Hit Points."),
     ("Potion of Healing (Superior)", "Potions", "As a Bonus Action, drink this potion or administer it to a creature within 5 feet. The drinker regains 8d4 + 8 Hit Points."),
     ("Potion of Healing (Supreme)", "Potions", "As a Bonus Action, drink this potion or administer it to a creature within 5 feet. The drinker regains 10d4 + 20 Hit Points."),
     ("Potion of Comprehension", "Potions", "After drinking this potion, you gain the effect of Comprehend Languages for 1 hour. You understand the literal meaning of spoken languages and can read writing you touch."),
     ("Potion of Invulnerability", "Potions", "Drinking this potion gives you Resistance to all damage for 1 minute."),
+    ("Potion of Invisibility", "Potions", "You become Invisible for 1 hour. The effect ends if you make an attack roll, deal damage, or cast a spell."),
+    ("Potion of Poison", "Potions", "This potion mimics a beneficial potion. Drinking it deals 4d6 Poison damage and requires a DC 13 Constitution save to avoid being Poisoned for 1 hour."),
+    ("Potion of Longevity", "Potions", "Reduces your physical age by 1d6 + 6 years, to a minimum of 13. Each later use adds a cumulative 10% chance to age by 1d6 + 6 years instead."),
+    ("Wand of Magic Detection", "Magic items", "Spend 1 of the wand’s 3 charges to cast Detect Magic. The wand regains 1d3 expended charges daily at dawn."),
+    ("Lantern of Revealing", "Magic items", "Burns for 6 hours on 1 pint of oil. Invisible creatures and objects are visible while in its 30-foot radius of Bright Light."),
     ("Diamond", "Gems & valuables", "A precious gemstone that can be traded or used as a spell component when a spell calls for a diamond of sufficient value."),
     ("Ruby", "Gems & valuables", "A red gemstone that can be traded or used as a spell component when a spell calls for a ruby of sufficient value."),
     ("Gemstones", "Gems & valuables", "Assorted gemstones can be kept as treasure or traded for their recorded value."),

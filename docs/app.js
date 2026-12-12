@@ -359,7 +359,10 @@ dialog.addEventListener('cancel', event => { if (writing) event.preventDefault()
 
 function loadCatalog() {
   if (!catalogPromise) {
-    catalogPromise = fetch(new URL('./catalog.json', import.meta.url))
+    const moduleUrl = new URL(import.meta.url);
+    const catalogUrl = new URL('./catalog.json', moduleUrl);
+    catalogUrl.search = moduleUrl.search;
+    catalogPromise = fetch(catalogUrl)
       .then(response => {
         if (!response.ok) throw new Error('Catalog unavailable');
         return response.json();

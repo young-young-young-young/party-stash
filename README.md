@@ -17,7 +17,7 @@ The public endpoint accepts list, add, and use operations for the configured sta
 
 ## Rules sources
 
-The built-in search includes 2024 equipment and magic-item records from [Open5e](https://open5e.com/api-docs/) for `srd-2024`, plus the titles in the official [2024 Dungeon Master’s Guide item index](https://www.dndbeyond.com/magic-items?filter-source=146). Open rules results fill in the description. A rulebook reference opens a description field and links to the official item page. The full [2024 Player’s Handbook equipment chapter](https://www.dndbeyond.com/sources/dnd/phb-2024/equipment) is linked in the app. Players can also enter campaign loot manually.
+Loot search covers items already in the stash and 2024 equipment and magic-item records from [Open5e](https://open5e.com/api-docs/) for `srd-2024`, plus the titles in the official [2024 Dungeon Master’s Guide item index](https://www.dndbeyond.com/magic-items?filter-source=146). Open rules results fill in the description. A rulebook reference opens a description field and links to the official item page. The full [2024 Player’s Handbook equipment chapter](https://www.dndbeyond.com/sources/dnd/phb-2024/equipment) is linked in the app. Players can also enter campaign loot manually.
 
 This work includes material from the System Reference Document 5.2.1 by Wizards of the Coast LLC, available at [D&D Beyond](https://www.dndbeyond.com/srd). That material is licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). The app uses excerpts and summaries in place of full entries. Open5e provides the structured extraction.
 

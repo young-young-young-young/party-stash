@@ -13,6 +13,7 @@ const shown = new Set();
 const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 const aliases = {
   'kit of cartography': 'Cartographer’s Tools',
+  'pint of oil': 'Oil',
   'pints of oil': 'Oil',
   'potion': 'Potion of Healing',
   'potion (normal)': 'Potion of Healing',
@@ -21,6 +22,12 @@ const aliases = {
   'potion (supreme)': 'Potion of Healing (Supreme)',
   'rubies': 'Ruby'
 };
+const searchAliases = new Map();
+for (const [name, catalogName] of Object.entries(aliases)) {
+  const canonical = key(catalogName);
+  const previous = searchAliases.get(canonical) || [];
+  searchAliases.set(canonical, [...previous, searchText(name)]);
+}
 const establishedDescriptions = {
   'potion of comprehension': 'After drinking this potion, you gain the effect of Comprehend Languages for 1 hour. You understand the literal meaning of spoken languages and can read writing you touch.',
   'potion of invulnerability': 'Drinking this potion gives you Resistance to all damage for 1 minute.',
@@ -40,7 +47,7 @@ const fallbackCategories = {
 const formCategories = ['Adventuring gear', 'Armor', 'Gems & valuables', 'Magic items', 'Potions', 'Reagents', 'Tools', 'Weapons'];
 
 let items = [];
-let catalog = [];
+let catalogByName = new Map();
 let catalogPromise;
 let catalogMatches = [];
 let catalogSearchVersion = 0;
@@ -84,13 +91,13 @@ function itemId(item) {
   return JSON.stringify([item.row, item.category, item.name]);
 }
 
-function describe(item) {
+function describe(item, fallback = 'No description recorded.') {
   const name = key(item.name);
   const catalogName = catalogKey(item.name);
-  const entry = catalog.find(candidate => key(candidate.name) === catalogName);
-  const facts = establishedDescriptions[name] || entry?.description || '';
+  const entry = catalogByName.get(catalogName);
+  const facts = Object.hasOwn(establishedDescriptions, name) ? establishedDescriptions[name] : entry?.description || '';
   const note = item.description;
-  if (!facts) return note || 'No description recorded.';
+  if (!facts) return note || fallback;
   if (!note || key(note) === 'potion type not specified' || key(note) === key(facts)) return facts;
   return `${note}\n\n2024 rules · ${facts}`;
 }
@@ -350,11 +357,10 @@ function loadCatalog() {
         return response.json();
       })
       .then(entries => {
-        catalog = entries.map(([name, category, description, source]) => ({
-          name, category, description, source, search: searchText(name), searchCategory: searchText(category)
-        }));
+        const indexed = entries.map(([name, category, description, source]) => indexLoot({ name, category, description, source }));
+        catalogByName = new Map(indexed.map(entry => [entry.canonical, entry]));
         if (hasInventory) render();
-        return catalog;
+        return indexed;
       })
       .catch(error => {
         catalogPromise = undefined;
@@ -365,7 +371,7 @@ function loadCatalog() {
 }
 
 function select(entry) {
-  if (!entry.description) {
+  if (!entry.inStash && !entry.description) {
     search.value = entry.name;
     setManual(true);
     $('item-category').value = entry.category;
@@ -380,9 +386,25 @@ function select(entry) {
   $('selection').hidden = false;
   $('selected-name').textContent = entry.name;
   $('selected-description').textContent = entry.description;
-  const existing = existingCatalogItem(entry.name);
-  $('item-category').value = existing ? groupName(existing) : entry.category;
+  $('selected-description').hidden = !entry.description;
+  $('item-category').value = entry.category;
   $('quantity').focus();
+}
+
+function indexLoot(entry) {
+  const canonical = catalogKey(entry.name);
+  const search = searchText(entry.name);
+  const searchCategory = searchText(entry.category);
+  const alternateNames = [searchText(canonical), ...(searchAliases.get(canonical) || [])];
+  return { ...entry, canonical, search, searchCategory, alternateNames, searchWords: [search, searchCategory, ...alternateNames].join(' ') };
+}
+
+function availableLoot(entries) {
+  const stocked = new Set(items.map(item => catalogKey(item.name)));
+  const stashEntries = items.map(item => indexLoot({
+    name: item.name, category: groupName(item), description: describe(item, ''), inStash: true
+  }));
+  return [...stashEntries, ...entries.filter(entry => !stocked.has(entry.canonical))];
 }
 
 async function searchCatalog() {
@@ -394,16 +416,17 @@ async function searchCatalog() {
   const query = searchText(search.value);
   if (query.length < 2 || manualMode) return;
   const searchVersion = catalogSearchVersion;
+  const entries = await loadCatalog().catch(() => null);
+  if (searchVersion !== catalogSearchVersion) return;
   try {
-    const entries = await loadCatalog();
-    if (searchVersion !== catalogSearchVersion) return;
-    const terms = query.split(' ');
-    catalogMatches = entries.filter(item => terms.every(term => item.search.includes(term) || item.searchCategory.includes(term)))
+    const terms = query.split(' ').map(term => term.length > 3 ? term.replace(/([^sui])s$/, '$1') : term);
+    catalogMatches = availableLoot(entries || []).filter(item => terms.every(term => item.searchWords.includes(term)))
       .sort((a, b) => rank(a, query) - rank(b, query) || collator.compare(a.name, b.name));
     if (catalogMatches.length) showSearchResults();
-    else announce('search-message', 'No catalog match. Search D&D Beyond or enter the item manually.');
+    else announce('search-message', entries ? 'No matching item. Search D&D Beyond or enter the item manually.' :
+      'No stash match. The D&D catalog is temporarily unavailable.', !entries);
   } catch (_) {
-    if (searchVersion === catalogSearchVersion) announce('search-message', 'Catalog unavailable. Enter the item manually.', true);
+    announce('search-message', 'Item search is temporarily unavailable. Enter the item manually.', true);
   }
 }
 
@@ -422,7 +445,8 @@ function showSearchResults(focusNew = false) {
     const li = node('li');
     const button = node('button', '', entry.name);
     button.type = 'button';
-    button.append(node('small', '', entry.description ? entry.category : `${entry.category} · Rulebook reference`));
+    const detail = entry.inStash ? ' · In stash' : entry.description ? '' : ' · Rulebook reference';
+    button.append(node('small', '', entry.category + detail));
     button.addEventListener('click', () => select(entry));
     li.append(button);
     return li;
@@ -438,7 +462,7 @@ function showSearchResults(focusNew = false) {
 
 function rank(item, query) {
   if (item.search === query) return 0;
-  if (item.searchCategory === query) return 1;
+  if (item.alternateNames.includes(query) || item.searchCategory === query) return 1;
   if (item.search.startsWith(`${query} `)) return 2;
   if (item.search.startsWith(query)) return 3;
   return 4;
@@ -493,14 +517,14 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   if (writing || !online) return;
   if (!manualMode && !selection) {
-    announce('loot-message', 'Choose a catalog result or enter the item manually.', true);
+    announce('loot-message', 'Choose a search result or enter the item manually.', true);
     search.focus();
     return;
   }
   const name = manualMode ? $('custom-name').value.trim() : selection.name;
-  const description = manualMode ? $('custom-description').value.trim() : selection.description;
+  const description = manualMode ? $('custom-description').value.trim() : selection.description.slice(0, 700);
   const category = $('item-category').value.trim();
-  if (!name || !description || !category) {
+  if (!name || !category || (manualMode && !description)) {
     announce('loot-message', 'Enter an item name, description, and category.', true);
     return;
   }

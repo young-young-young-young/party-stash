@@ -1,13 +1,13 @@
 # Party Stash
 
-A mobile-first D&D inventory. GitHub Pages serves the interface and item catalog. A Google Apps Script attached to the inventory spreadsheet reads and writes the `Party Stash` tab. Players use the Pages URL without signing in.
+A mobile-first D&D inventory. GitHub Pages serves the interface and item catalog. A privately owned Google Apps Script reads and writes the configured spreadsheet's `Party Stash` tab. Players use the Pages URL without signing in.
 
 Active tabs check for updates every few seconds and immediately after a change or when returning to the page. The website sends each change to Google Sheets and waits for confirmation before reporting success. The script serializes website changes and clears the item's cells when the last unit is used. If an existing row includes a numeric total estimate, the script adjusts that estimate proportionally. It leaves the Coin Ledger outside the app.
 
 ## Deploy
 
-1. Open the inventory spreadsheet and select **Extensions → Apps Script**.
-2. Copy `backend/Code.gs` into the editor and save. Run `configureInventory` once and grant the script its Google Sheets permission. The project stores the spreadsheet ID in its own properties.
+1. Create a standalone project in Google Apps Script using an account with edit access to the inventory spreadsheet.
+2. Copy `backend/Code.gs` into the editor and save. Under **Project Settings → Script Properties**, set `STASH_SPREADSHEET_ID` to the ID from the spreadsheet URL. Run `doGet` once and grant the script its Google Sheets permission.
 3. Choose **Deploy → New deployment → Web app**. Select **Execute as me** and **Who has access → Anyone**.
 4. Set `inventoryEndpoint` in `docs/config.js` to the deployment's `/exec` URL. In the GitHub repository, enable Pages from `main` and `/docs`.
 

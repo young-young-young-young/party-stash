@@ -1,15 +1,6 @@
 const stashColumns = ['Category', 'Item', 'Qty', 'Estimated total (GP)', 'Origin', 'Effects / notes'];
 const firstItemRow = 5;
 
-// Run once from the Apps Script project attached to the party's spreadsheet.
-function configureInventory() {
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet && spreadsheet.getSheetByName('Party Stash');
-  if (!sheet) throw new Error('Open this project from Extensions → Apps Script in the inventory sheet.');
-  checkHeaders(sheet);
-  PropertiesService.getScriptProperties().setProperty('STASH_SPREADSHEET_ID', spreadsheet.getId());
-}
-
 function doGet() {
   return reply(() => {
     const sheet = inventorySheet();
@@ -18,19 +9,6 @@ function doGet() {
       return locked(() => inventoryPayload(removeEmptyStock(sheet, readRows(sheet))));
     }
     return inventoryPayload(rows);
-  });
-}
-
-function onEdit(event) {
-  const range = event && event.range;
-  if (!range || range.getSheet().getName() !== 'Party Stash' || range.getLastRow() < firstItemRow ||
-    range.getColumn() > 3 || range.getLastColumn() < 3) return;
-  if (!PropertiesService.getScriptProperties().getProperty('STASH_SPREADSHEET_ID')) return;
-  locked(() => {
-    const sheet = range.getSheet();
-    checkHeaders(sheet);
-    const editedRows = readRows(sheet).filter(item => item.row >= range.getRow() && item.row <= range.getLastRow());
-    removeEmptyStock(sheet, editedRows);
   });
 }
 

@@ -210,7 +210,15 @@ function itemCard(item) {
   use.setAttribute('aria-label', `Use ${item.name}, ${item.quantity} available`);
   use.append(node('span', '', item.name), node('span', 'quantity', `×${item.quantity}`));
   use.addEventListener('click', () => requestUse(item));
-  const description = node('p', 'item-details', describe(item));
+  const source = catalogByName.get(catalogKey(item.name))?.source;
+  const description = node('p', 'item-details', describe(item, source ? 'See the linked rules for this item.' : undefined));
+  if (source) {
+    const link = node('a', '', 'Open item rules ↗');
+    link.href = source;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    description.append(node('br'), link);
+  }
   description.id = `description-${item.row}`;
   description.hidden = !shown.has(id);
   const toggle = node('button', 'item-toggle');
@@ -371,15 +379,6 @@ function loadCatalog() {
 }
 
 function select(entry) {
-  if (!entry.inStash && !entry.description) {
-    search.value = entry.name;
-    setManual(true);
-    $('item-category').value = entry.category;
-    $('rules-lookup').href = entry.source;
-    $('rules-lookup').textContent = 'Open item rules on D&D Beyond ↗';
-    $('custom-description').focus();
-    return;
-  }
   selection = entry;
   search.value = entry.name;
   clearSearchResults();
@@ -387,6 +386,10 @@ function select(entry) {
   $('selected-name').textContent = entry.name;
   $('selected-description').textContent = entry.description;
   $('selected-description').hidden = !entry.description;
+  if (entry.source) {
+    $('rules-lookup').href = entry.source;
+    $('rules-lookup').textContent = 'Open item rules ↗';
+  }
   $('item-category').value = entry.category;
   $('quantity').focus();
 }
@@ -402,24 +405,25 @@ function indexLoot(entry) {
 function availableLoot(entries) {
   const stocked = new Set(items.map(item => catalogKey(item.name)));
   const stashEntries = items.map(item => indexLoot({
-    name: item.name, category: groupName(item), description: describe(item, ''), inStash: true
+    name: item.name, category: groupName(item), description: describe(item, ''), inStash: true,
+    source: catalogByName.get(catalogKey(item.name))?.source
   }));
   return [...stashEntries, ...entries.filter(entry => !stocked.has(entry.canonical))];
 }
 
-async function searchCatalog() {
+async function searchCatalog(browse = false) {
   selection = null;
   $('selection').hidden = true;
   $('rules-lookup').href = lookupLink(search.value);
   $('rules-lookup').textContent = 'Browse D&D Beyond ↗';
   clearSearchResults();
   const query = searchText(search.value);
-  if (query.length < 2 || manualMode) return;
+  if ((!browse && query.length < 2) || manualMode) return;
   const searchVersion = catalogSearchVersion;
   const entries = await loadCatalog().catch(() => null);
   if (searchVersion !== catalogSearchVersion) return;
   try {
-    const terms = query.split(' ').map(term => term.length > 3 ? term.replace(/([^sui])s$/, '$1') : term);
+    const terms = query ? query.split(' ').map(term => term.length > 3 ? term.replace(/([^sui])s$/, '$1') : term) : [];
     catalogMatches = availableLoot(entries || []).filter(item => terms.every(term => item.searchWords.includes(term)))
       .sort((a, b) => rank(a, query) - rank(b, query) || collator.compare(a.name, b.name));
     if (catalogMatches.length) showSearchResults();
@@ -489,6 +493,12 @@ function setManual(enabled) {
 }
 
 search.addEventListener('input', () => void searchCatalog());
+$('browse-loot').addEventListener('click', () => {
+  if (manualMode) setManual(false);
+  search.value = '';
+  void searchCatalog(true);
+  search.focus();
+});
 moreMatches.addEventListener('click', () => showSearchResults(true));
 $('custom-name').addEventListener('input', () => {
   $('rules-lookup').href = lookupLink($('custom-name').value);

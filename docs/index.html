@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <title>DnD Danshui stash</title>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </head>
 <body>
   <header class="masthead">
@@ -38,7 +38,7 @@
       <form id="loot-form">
         <fieldset id="loot-fields" disabled>
           <legend class="visually-hidden">New loot</legend>
-          <label for="item-search">Search the stash and D&D catalog</label>
+          <label for="item-search">Search the stash and D&D 2024 catalog</label>
           <input id="item-search" type="search" placeholder="Search by name or category" autocomplete="off" maxlength="120" aria-controls="matches">
           <p id="search-message" class="muted" role="status" hidden></p>
           <ul id="matches" class="matches" aria-label="Matching items" hidden></ul>
@@ -48,6 +48,7 @@
             <p id="selected-description"></p>
           </div>
           <div class="help-links">
+            <button id="browse-loot" class="text-button" type="button" aria-controls="matches">Browse all items</button>
             <button id="manual" class="text-button" type="button" aria-expanded="false" aria-controls="manual-fields">Enter an item manually</button>
             <a id="rules-lookup" href="https://www.dndbeyond.com/magic-items?filter-source=146" rel="noopener noreferrer" target="_blank">Browse D&D Beyond ↗</a>
           </div>
@@ -78,7 +79,7 @@
       <details>
         <summary>Rules sources</summary>
         <p>This work includes material from the System Reference Document 5.2.1 by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd">D&D Beyond</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Catalog entries use excerpts and summaries. Structured data from <a href="https://open5e.com/">Open5e</a>.</p>
-        <p><a href="https://www.dndbeyond.com/sources/dnd/phb-2024/equipment">2024 Player’s Handbook equipment</a> · <a href="https://www.dndbeyond.com/magic-items?filter-source=146">2024 Dungeon Master’s Guide item index</a></p>
+        <p><a href="https://www.dndbeyond.com/equipment?filter-source=145">2024 Player’s Handbook equipment</a> · <a href="https://www.dndbeyond.com/magic-items?filter-source=146">2024 Dungeon Master’s Guide magic items</a> · <a href="https://roll20.net/compendium/dnd5e/Free%20Basic%20Rules%20(2024)">Roll20’s 2024 compendium</a></p>
       </details>
     </footer>
   </main>

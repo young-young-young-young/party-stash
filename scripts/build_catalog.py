@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+from index_core_books import normalized_name
+
 
 EXTRAS = [
     ("Potion of Healing", "Potions", "As a Bonus Action, drink this potion or administer it to a creature within 5 feet. The drinker regains 2d4 + 2 Hit Points."),
@@ -87,19 +89,29 @@ def build(source):
             name = re.sub(r"\s*\([\d,]+\s+(?:CP|SP|GP|PP)\)$", "", item["name"]).strip()
             if name == "Potions of Healing":
                 continue
-            key = name.replace("’", "'").casefold()
+            key = normalized_name(name)
             details = description(item, name, magic)
             if details:
                 records.setdefault(key, [name, category_name(item, magic), details])
     for name, category, details in EXTRAS:
-        records[name.casefold()] = [name, category, details]
+        records[normalized_name(name)] = [name, category, details]
     core_index = source / "dmg-index.json"
     if core_index.exists():
         for item in json.loads(core_index.read_text(encoding="utf-8-sig")):
             name = item["name"]
-            key = name.replace("’", "'").casefold()
+            key = normalized_name(name)
             category = "Potions" if item["type"].casefold() == "potion" else "Magic items"
-            records.setdefault(key, [name, category, "", item["link"]])
+            record = records.setdefault(key, [name, category, "", item["link"]])
+            if len(record) == 3:
+                record.append(item["link"])
+    equipment_index = source / "core-index.json"
+    if equipment_index.exists():
+        for name, category, details, link in json.loads(equipment_index.read_text(encoding="utf-8-sig")):
+            record = records.setdefault(normalized_name(name), [name, category, details, link])
+            if details and not record[2]:
+                record[2] = details
+            if len(record) == 3:
+                record.append(link)
     return sorted(records.values(), key=lambda entry: entry[0].casefold())
 
 

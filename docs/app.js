@@ -34,8 +34,8 @@ const establishedDescriptions = {
 };
 const fallbackCategories = {
   'lantern of revealing': 'Magic items',
-  'pints of oil': 'Adventuring gear',
-  'potion (superior)': 'Potions'
+  'oil': 'Adventuring gear',
+  'potion of healing (superior)': 'Potions'
 };
 const formCategories = ['Adventuring gear', 'Armor', 'Gems & valuables', 'Magic items', 'Potions', 'Reagents', 'Tools', 'Weapons'];
 
@@ -96,7 +96,7 @@ function describe(item) {
 }
 
 function groupName(item) {
-  return item.category || fallbackCategories[key(item.name)] || 'Uncategorized';
+  return item.category || fallbackCategories[catalogKey(item.name)] || 'Uncategorized';
 }
 
 function lookupLink(value) {

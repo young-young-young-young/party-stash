@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from index_core_books import normalized_name
+from phb_equipment import apply_phb_equipment, write_catalog
 
 
 EXTRAS = [
@@ -112,6 +113,7 @@ def build(source):
                 record[2] = details
             if len(record) == 3:
                 record.append(link)
+    apply_phb_equipment(records)
     return sorted(records.values(), key=lambda entry: entry[0].casefold())
 
 
@@ -121,5 +123,5 @@ if __name__ == "__main__":
     parser.add_argument("target", type=Path)
     args = parser.parse_args()
     catalog = build(args.source)
-    args.target.write_text("[\n" + ",\n".join(json.dumps(item, ensure_ascii=False) for item in catalog) + "\n]\n", encoding="utf-8")
+    write_catalog(args.target, catalog)
     print(f"Wrote {len(catalog)} catalog entries.")

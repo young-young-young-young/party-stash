@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#251b19">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Party Stash</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-content">
+      <span class="crest" aria-hidden="true"><span>✦</span></span>
+      <div>
+        <h1>Party Stash</h1>
+        <p class="connection" id="connection" data-state="loading" role="status">Connecting to the stash…</p>
+      </div>
+      <a class="header-link" href="#loot">Add loot <span aria-hidden="true">↓</span></a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="inventory" aria-labelledby="inventory-title">
+      <div class="section-head">
+        <h2 id="inventory-title">Inventory</h2>
+        <span id="inventory-count" class="muted"></span>
+      </div>
+      <nav id="categories" class="categories" aria-label="Inventory categories" hidden></nav>
+      <div id="inventory" aria-busy="true"><p class="empty">Loading items…</p></div>
+      <p id="inventory-message" class="notice" role="status" hidden></p>
+      <button id="refresh" class="button secondary" type="button" hidden>Try again</button>
+    </section>
+
+    <section id="loot" class="loot" aria-labelledby="loot-title">
+      <div class="section-head"><h2 id="loot-title">Add loot</h2></div>
+      <form id="loot-form">
+        <fieldset id="loot-fields" disabled>
+          <legend class="visually-hidden">New loot</legend>
+          <label for="item-search">Find a D&D 2024 item</label>
+          <input id="item-search" type="search" placeholder="Search by item name" autocomplete="off" maxlength="120" aria-controls="matches">
+          <ul id="matches" class="matches" hidden></ul>
+          <p id="search-message" class="muted" role="status" hidden></p>
+          <div id="selection" class="selection" hidden>
+            <strong id="selected-name"></strong>
+            <p id="selected-description"></p>
+          </div>
+          <div class="help-links">
+            <button id="manual" class="text-button" type="button" aria-expanded="false" aria-controls="manual-fields">Enter an item manually</button>
+            <a href="https://www.dndbeyond.com/magic-items" rel="noopener noreferrer" target="_blank">Browse D&D Beyond ↗</a>
+          </div>
+          <div id="manual-fields" hidden>
+            <label for="custom-name">Item name</label>
+            <input id="custom-name" type="text" maxlength="120">
+            <label for="custom-description">Short description</label>
+            <textarea id="custom-description" rows="3" maxlength="700"></textarea>
+          </div>
+          <div class="form-row">
+            <div>
+              <label for="item-category">Category</label>
+              <input id="item-category" type="text" list="category-options" maxlength="60" placeholder="Choose or type" required>
+              <datalist id="category-options"></datalist>
+            </div>
+            <div>
+              <label for="quantity">Quantity</label>
+              <input id="quantity" type="number" inputmode="numeric" min="1" max="9999" value="1" required>
+            </div>
+          </div>
+          <button class="button primary" id="add-button" type="submit">Add to stash</button>
+        </fieldset>
+        <p id="loot-message" class="notice" role="status" hidden></p>
+      </form>
+    </section>
+
+    <footer>
+      <details>
+        <summary>Rules sources</summary>
+        <p>This work includes material from the System Reference Document 5.2.1 by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd">D&D Beyond</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Catalog entries use excerpts and summaries. Structured data from <a href="https://open5e.com/">Open5e</a>.</p>
+        <p><a href="https://www.dndbeyond.com/sources/dnd/phb-2024/equipment">2024 Player’s Handbook equipment</a> · <a href="https://www.dndbeyond.com/sources/dnd/dmg-2024/magic-items-a-z">2024 Dungeon Master’s Guide magic items</a></p>
+      </details>
+    </footer>
+  </main>
+
+  <dialog id="use-dialog" aria-labelledby="use-title" aria-describedby="use-description">
+    <h2 id="use-title">Use this item?</h2>
+    <p id="use-description"></p>
+    <p id="use-message" class="notice" role="status" hidden></p>
+    <div class="dialog-actions">
+      <button class="button secondary" id="cancel-use" type="button" autofocus>Cancel</button>
+      <button class="button primary" id="confirm-use" type="button">Use one</button>
+    </div>
+  </dialog>
+</body>
+</html>

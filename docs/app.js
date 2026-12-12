@@ -1,0 +1,475 @@
+import { inventoryEndpoint } from './config.js';
+
+const $ = id => document.getElementById(id);
+const inventory = $('inventory');
+const form = $('loot-form');
+const search = $('item-search');
+const matches = $('matches');
+const dialog = $('use-dialog');
+const confirm = $('confirm-use');
+const shown = new Set();
+const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+const aliases = {
+  'kit of cartography': 'Cartographer’s Tools',
+  'pints of oil': 'Oil',
+  'rubies': 'Ruby',
+  'bag of jewels': 'Gemstones'
+};
+const establishedDescriptions = {
+  'potion of comprehension': 'After drinking this potion, you gain the effect of Comprehend Languages for 1 hour. You understand the literal meaning of spoken languages and can read writing you touch.',
+  'potion of invulnerability': 'Drinking this potion gives you Resistance to all damage for 1 minute.',
+  'wand of magic detection': 'Spend 1 of the wand’s 3 charges to cast Detect Magic. The wand regains 1d3 expended charges daily at dawn.',
+  'lantern of revealing': 'Burns for 6 hours on 1 pint of oil. Invisible creatures and objects are visible while in its 30-foot radius of Bright Light.',
+  'diamond': 'A precious gemstone that can be traded or used as a spell component when a spell calls for a diamond of sufficient value.',
+  'rubies': 'Red gemstones that can be traded or used as spell components when a spell calls for a ruby of sufficient value.',
+  'bag of jewels': 'A bag of assorted jewels kept as trade treasure.',
+  'gems (300 gp total)': 'A group of assorted gemstones with a recorded total value of 300 GP before any are used.',
+  'gems (90 gp each)': 'Assorted gemstones valued at 90 GP each.'
+};
+const fallbackCategories = {
+  'lantern of revealing': 'Magic items',
+  'pints of oil': 'Adventuring gear',
+  'potion (superior)': 'Potions'
+};
+const formCategories = ['Adventuring gear', 'Armor', 'Gems & valuables', 'Magic items', 'Potions', 'Reagents', 'Tools', 'Weapons'];
+
+let items = [];
+let catalog = [];
+let catalogPromise;
+let selection;
+let pendingItem;
+let manualMode = false;
+let online = false;
+let hasInventory = false;
+let writing = false;
+let timer;
+let readController;
+let failedReads = 0;
+
+function node(tag, className, value) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (value !== undefined) element.textContent = value;
+  return element;
+}
+
+function key(value) {
+  return value.normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+}
+
+function searchText(value) {
+  return key(value).replace(/[^a-z0-9+]+/g, ' ').trim();
+}
+
+function itemId(item) {
+  return JSON.stringify([item.row, item.category, item.name]);
+}
+
+function describe(item) {
+  const name = key(item.name);
+  const catalogName = key(aliases[name] || item.name);
+  const entry = catalog.find(candidate => key(candidate.name) === catalogName);
+  const facts = establishedDescriptions[name] || entry?.description || '';
+  const note = item.description;
+  if (!facts) return note || 'No description recorded.';
+  if (!note || key(note) === key(facts)) return facts;
+  return `${note}\n\n2024 rules · ${facts}`;
+}
+
+function groupName(item) {
+  return item.category || fallbackCategories[key(item.name)] || 'Uncategorized';
+}
+
+function announce(id, value, error = false) {
+  const message = $(id);
+  message.hidden = !value;
+  message.textContent = value;
+  message.dataset.error = String(error);
+}
+
+function connection(state, message) {
+  const indicator = $('connection');
+  indicator.dataset.state = state;
+  if (indicator.textContent !== message) indicator.textContent = message;
+  online = state === 'online';
+  $('loot-fields').disabled = !online || writing;
+  $('refresh').hidden = state !== 'offline' || !inventoryEndpoint;
+}
+
+function render() {
+  inventory.setAttribute('aria-busy', 'false');
+  const current = document.activeElement;
+  const activeId = current?.closest('.item')?.dataset.itemId;
+  const activeClass = current?.classList.contains('item-toggle') ? '.item-toggle' : '.item-use';
+  const previousIndex = [...inventory.querySelectorAll('.item')].findIndex(card => card.dataset.itemId === activeId);
+  const groups = new Map();
+  const categories = $('categories');
+  const list = $('category-options');
+  const mainContent = document.createDocumentFragment();
+  const navContent = document.createDocumentFragment();
+  const categoriesSeen = new Set();
+  const categoryLabels = new Map();
+  const ungrouped = 'Uncategorized';
+  for (const item of items) {
+    const label = groupName(item);
+    const groupKey = key(label);
+    if (!groups.has(groupKey)) {
+      groups.set(groupKey, []);
+      categoryLabels.set(groupKey, label);
+    }
+    groups.get(groupKey).push(item);
+    if (label !== ungrouped) categoriesSeen.add(categoryLabels.get(groupKey));
+  }
+  for (const label of formCategories) {
+    if (![...categoriesSeen].some(category => key(category) === key(label))) categoriesSeen.add(label);
+  }
+  list.replaceChildren(...[...categoriesSeen].sort(collator.compare).map(category => {
+    const option = node('option');
+    option.value = category;
+    return option;
+  }));
+  const sortedGroups = [...groups.keys()].sort((a, b) => {
+    if (a === key(ungrouped)) return 1;
+    if (b === key(ungrouped)) return -1;
+    return collator.compare(a, b);
+  });
+  let restoredFocus;
+  for (const group of sortedGroups) {
+    const label = categoryLabels.get(group);
+    const section = node('section', 'category');
+    const heading = node('h3', '', label);
+    heading.id = `category-${encodeURIComponent(group)}`;
+    section.setAttribute('aria-labelledby', heading.id);
+    const jump = node('a', '', label);
+    jump.href = `#${encodeURIComponent(heading.id)}`;
+    navContent.append(jump);
+    const cards = node('div', 'item-list');
+    const groupItems = groups.get(group).sort((a, b) => collator.compare(a.name, b.name));
+    for (const item of groupItems) {
+      const card = itemCard(item);
+      if (card.dataset.itemId === activeId) restoredFocus = card.querySelector(activeClass);
+      cards.append(card);
+    }
+    section.append(heading, cards);
+    mainContent.append(section);
+  }
+  for (const id of shown) {
+    if (!items.some(item => itemId(item) === id)) shown.delete(id);
+  }
+  if (!items.length) mainContent.append(node('p', 'empty', 'The stash is empty. Add loot below.'));
+  inventory.replaceChildren(mainContent);
+  categories.replaceChildren(navContent);
+  categories.hidden = groups.size < 2;
+  $('inventory-count').textContent = `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`;
+  if (restoredFocus) restoredFocus.focus({ preventScroll: true });
+  else if (previousIndex >= 0) {
+    const nextButtons = inventory.querySelectorAll('.item-use');
+    (nextButtons[Math.min(previousIndex, nextButtons.length - 1)] || (online ? search : $('refresh'))).focus({ preventScroll: true });
+  }
+}
+
+function itemCard(item) {
+  const id = itemId(item);
+  const card = node('article', 'item');
+  card.dataset.itemId = id;
+  const header = node('div', 'item-header');
+  const use = node('button', 'item-use');
+  use.type = 'button';
+  use.setAttribute('aria-label', `Use ${item.name}, ${item.quantity} available`);
+  use.append(node('span', '', item.name), node('span', 'quantity', `×${item.quantity}`));
+  use.addEventListener('click', () => requestUse(item));
+  const description = node('p', 'item-details', describe(item));
+  description.id = `description-${item.row}`;
+  description.hidden = !shown.has(id);
+  const toggle = node('button', 'item-toggle');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-label', `Description for ${item.name}`);
+  toggle.setAttribute('aria-controls', description.id);
+  toggle.setAttribute('aria-expanded', String(!description.hidden));
+  const chevron = node('span', 'chevron');
+  chevron.setAttribute('aria-hidden', 'true');
+  toggle.append(chevron);
+  toggle.addEventListener('click', () => {
+    if (shown.has(id)) shown.delete(id);
+    else shown.add(id);
+    description.hidden = !shown.has(id);
+    toggle.setAttribute('aria-expanded', String(!description.hidden));
+  });
+  header.append(use, toggle);
+  card.append(header, description);
+  return card;
+}
+
+async function callInventory(payload, signal) {
+  const url = new URL(inventoryEndpoint);
+  if (!payload) url.searchParams.set('t', String(Date.now()));
+  const response = await fetch(url, {
+    method: payload ? 'POST' : 'GET',
+    headers: payload ? { 'Content-Type': 'text/plain;charset=UTF-8' } : undefined,
+    body: payload ? JSON.stringify(payload) : undefined,
+    credentials: 'omit',
+    cache: 'no-store',
+    signal
+  });
+  if (!response.ok) throw new Error('Could not reach the stash.');
+  const result = await response.json();
+  if (!result.ok) {
+    const error = new Error(result.message || 'The stash rejected this change.');
+    error.rejected = true;
+    throw error;
+  }
+  if (!Array.isArray(result.items)) throw new Error('The stash returned an invalid response.');
+  return result.items;
+}
+
+function acceptInventory(next) {
+  const changed = !hasInventory || JSON.stringify(items) !== JSON.stringify(next);
+  items = next;
+  hasInventory = true;
+  connection('online', 'Synced with Google Sheets');
+  if (changed) render();
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (!document.hidden && !writing) timer = setTimeout(refresh, failedReads ? Math.min(30000, 4000 * 2 ** failedReads) : 3200);
+}
+
+async function refresh() {
+  if (!inventoryEndpoint || writing || readController || document.hidden) return;
+  clearTimeout(timer);
+  const controller = new AbortController();
+  readController = controller;
+  const deadline = setTimeout(() => controller.abort('timeout'), 12000);
+  try {
+    const next = await callInventory(null, controller.signal);
+    if (controller.signal.aborted || writing) return;
+    failedReads = 0;
+    acceptInventory(next);
+  } catch (error) {
+    if (controller.signal.reason === 'superseded') return;
+    failedReads += 1;
+    connection('offline', hasInventory ? 'Connection lost · showing last sync' : 'Could not connect to the stash');
+    if (!hasInventory) {
+      inventory.setAttribute('aria-busy', 'false');
+      inventory.replaceChildren(node('p', 'empty', error.rejected ? error.message : 'Inventory is temporarily unavailable.'));
+    }
+  } finally {
+    clearTimeout(deadline);
+    readController = null;
+    schedule();
+  }
+}
+
+async function write(payload) {
+  writing = true;
+  clearTimeout(timer);
+  readController?.abort('superseded');
+  $('loot-fields').disabled = true;
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 22000);
+  try {
+    acceptInventory(await callInventory(payload, controller.signal));
+  } catch (error) {
+    if (error.rejected) throw error;
+    throw new Error('The change could not be confirmed. Check the refreshed inventory before trying again.');
+  } finally {
+    clearTimeout(deadline);
+    writing = false;
+    $('loot-fields').disabled = !online;
+    void refresh();
+  }
+}
+
+function requestUse(item) {
+  if (writing) return;
+  if (!online) {
+    announce('inventory-message', 'Reconnect to the stash before using an item.', true);
+    return;
+  }
+  pendingItem = item;
+  $('use-description').textContent = `Remove one ${item.name} from the party stash?`;
+  announce('use-message', '');
+  announce('inventory-message', '');
+  confirm.disabled = false;
+  dialog.showModal();
+}
+
+confirm.addEventListener('click', async () => {
+  if (!pendingItem || writing) return;
+  const { row, name, category } = pendingItem;
+  confirm.disabled = true;
+  $('cancel-use').disabled = true;
+  announce('use-message', 'Saving…');
+  try {
+    await write({ action: 'use', row, name, category });
+    dialog.close();
+    announce('inventory-message', `Used one ${name}.`);
+    const next = [...inventory.querySelectorAll('.item')].find(card => card.dataset.itemId === itemId(pendingItem));
+    (next?.querySelector('.item-use') || inventory.querySelector('.item-use') || search).focus({ preventScroll: true });
+  } catch (error) {
+    announce('use-message', error.message, true);
+  } finally {
+    $('cancel-use').disabled = false;
+  }
+});
+
+$('cancel-use').addEventListener('click', () => dialog.close());
+dialog.addEventListener('cancel', event => { if (writing) event.preventDefault(); });
+
+function loadCatalog() {
+  if (!catalogPromise) {
+    catalogPromise = fetch(new URL('./catalog.json', import.meta.url))
+      .then(response => {
+        if (!response.ok) throw new Error('Catalog unavailable');
+        return response.json();
+      })
+      .then(entries => {
+        catalog = entries.map(([name, category, description]) => ({ name, category, description, search: searchText(name) }));
+        if (hasInventory) render();
+        return catalog;
+      })
+      .catch(error => {
+        catalogPromise = undefined;
+        throw error;
+      });
+  }
+  return catalogPromise;
+}
+
+function select(entry) {
+  selection = entry;
+  search.value = entry.name;
+  matches.hidden = true;
+  $('selection').hidden = false;
+  $('selected-name').textContent = entry.name;
+  $('selected-description').textContent = entry.description;
+  const otherName = Object.keys(aliases).find(alias => key(aliases[alias]) === key(entry.name));
+  const existing = items.find(item => key(item.name) === key(entry.name) || key(item.name) === otherName);
+  $('item-category').value = existing ? groupName(existing) : entry.category;
+  $('quantity').focus();
+}
+
+async function searchCatalog() {
+  selection = null;
+  $('selection').hidden = true;
+  const query = searchText(search.value);
+  if (query.length < 2 || manualMode) {
+    matches.hidden = true;
+    announce('search-message', '');
+    return;
+  }
+  try {
+    const entries = await loadCatalog();
+    if (manualMode || searchText(search.value) !== query) return;
+    const terms = query.split(' ');
+    const results = entries.filter(item => terms.every(term => item.search.includes(term)))
+      .sort((a, b) => rank(a, query) - rank(b, query) || collator.compare(a.name, b.name)).slice(0, 8);
+    matches.replaceChildren(...results.map(entry => {
+      const li = node('li');
+      const button = node('button', '', entry.name);
+      button.type = 'button';
+      button.append(node('small', '', entry.category));
+      button.addEventListener('click', () => select(entry));
+      li.append(button);
+      return li;
+    }));
+    matches.hidden = !results.length;
+    announce('search-message', results.length ? '' : 'No catalog match. Search D&D Beyond or enter the item manually.');
+  } catch (_) {
+    if (!manualMode && searchText(search.value) === query) announce('search-message', 'Catalog unavailable. Enter the item manually.', true);
+  }
+}
+
+function rank(item, query) {
+  if (item.search === query) return 0;
+  if (item.search.startsWith(`${query} `)) return 1;
+  if (item.search.startsWith(query)) return 2;
+  return 3;
+}
+
+function setManual(enabled) {
+  manualMode = enabled;
+  search.disabled = enabled;
+  $('manual').setAttribute('aria-expanded', String(enabled));
+  $('manual').textContent = enabled ? 'Back to rules search' : 'Enter an item manually';
+  $('manual-fields').hidden = !enabled;
+  $('custom-name').required = enabled;
+  $('custom-description').required = enabled;
+  if (enabled) {
+    $('custom-name').value = selection?.name || search.value;
+    selection = null;
+    $('selection').hidden = true;
+    matches.hidden = true;
+    announce('search-message', '');
+    if (!$('item-category').value) $('item-category').value = 'Adventuring gear';
+  }
+}
+
+search.addEventListener('input', () => void searchCatalog());
+search.addEventListener('keydown', event => {
+  if (event.key === 'ArrowDown' || event.key === 'Enter') {
+    const firstMatch = matches.hidden ? null : matches.querySelector('button');
+    if (firstMatch) {
+      event.preventDefault();
+      if (event.key === 'Enter') firstMatch.click();
+      else firstMatch.focus();
+    }
+  }
+});
+$('manual').addEventListener('click', () => {
+  setManual(!manualMode);
+  if (manualMode) $('custom-name').focus();
+  else {
+    search.focus();
+    void searchCatalog();
+  }
+});
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (writing || !online) return;
+  if (!manualMode && !selection) {
+    announce('loot-message', 'Choose a catalog result or enter the item manually.', true);
+    search.focus();
+    return;
+  }
+  const name = manualMode ? $('custom-name').value.trim() : selection.name;
+  const description = manualMode ? $('custom-description').value.trim() : selection.description;
+  const category = $('item-category').value.trim();
+  if (!name || !description || !category) {
+    announce('loot-message', 'Enter an item name, description, and category.', true);
+    return;
+  }
+  const quantity = Number($('quantity').value);
+  const otherName = manualMode ? '' : Object.keys(aliases).find(alias => key(aliases[alias]) === key(name)) || '';
+  announce('loot-message', 'Saving…');
+  try {
+    await write({ action: 'add', name, category, quantity, description, existingName: otherName });
+    form.reset();
+    setManual(false);
+    selection = null;
+    $('selection').hidden = true;
+    matches.hidden = true;
+    announce('search-message', '');
+    announce('loot-message', `Added ${quantity} × ${name}.`);
+  } catch (error) {
+    announce('loot-message', error.message, true);
+  }
+});
+
+$('refresh').addEventListener('click', () => void refresh());
+window.addEventListener('online', () => void refresh());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearTimeout(timer);
+  else void refresh();
+});
+
+if (inventoryEndpoint) {
+  void refresh();
+  void loadCatalog().catch(() => {});
+} else {
+  connection('offline', 'Waiting for the Google Sheets connection');
+  inventory.setAttribute('aria-busy', 'false');
+  inventory.replaceChildren(node('p', 'empty', 'The shared stash will appear once Google Sheets is connected.'));
+}

@@ -12,8 +12,7 @@ const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 const aliases = {
   'kit of cartography': 'Cartographer’s Tools',
   'pints of oil': 'Oil',
-  'rubies': 'Ruby',
-  'bag of jewels': 'Gemstones'
+  'rubies': 'Ruby'
 };
 const establishedDescriptions = {
   'potion of comprehension': 'After drinking this potion, you gain the effect of Comprehend Languages for 1 hour. You understand the literal meaning of spoken languages and can read writing you touch.',
@@ -78,6 +77,12 @@ function describe(item) {
 
 function groupName(item) {
   return item.category || fallbackCategories[key(item.name)] || 'Uncategorized';
+}
+
+function lookupLink(value) {
+  const url = new URL('https://www.dndbeyond.com/magic-items?filter-source=146');
+  if (value.trim()) url.searchParams.set('filter-search', value.trim());
+  return url.href;
 }
 
 function announce(id, value, error = false) {
@@ -325,7 +330,7 @@ function loadCatalog() {
         return response.json();
       })
       .then(entries => {
-        catalog = entries.map(([name, category, description]) => ({ name, category, description, search: searchText(name) }));
+        catalog = entries.map(([name, category, description, source]) => ({ name, category, description, source, search: searchText(name) }));
         if (hasInventory) render();
         return catalog;
       })
@@ -338,6 +343,15 @@ function loadCatalog() {
 }
 
 function select(entry) {
+  if (!entry.description) {
+    search.value = entry.name;
+    setManual(true);
+    $('item-category').value = entry.category;
+    $('rules-lookup').href = entry.source;
+    $('rules-lookup').textContent = 'Open item rules on D&D Beyond ↗';
+    $('custom-description').focus();
+    return;
+  }
   selection = entry;
   search.value = entry.name;
   matches.hidden = true;
@@ -353,6 +367,8 @@ function select(entry) {
 async function searchCatalog() {
   selection = null;
   $('selection').hidden = true;
+  $('rules-lookup').href = lookupLink(search.value);
+  $('rules-lookup').textContent = 'Browse D&D Beyond ↗';
   const query = searchText(search.value);
   if (query.length < 2 || manualMode) {
     matches.hidden = true;
@@ -369,7 +385,7 @@ async function searchCatalog() {
       const li = node('li');
       const button = node('button', '', entry.name);
       button.type = 'button';
-      button.append(node('small', '', entry.category));
+      button.append(node('small', '', entry.description ? entry.category : `${entry.category} · Rulebook reference`));
       button.addEventListener('click', () => select(entry));
       li.append(button);
       return li;
@@ -396,8 +412,11 @@ function setManual(enabled) {
   $('manual-fields').hidden = !enabled;
   $('custom-name').required = enabled;
   $('custom-description').required = enabled;
+  $('rules-lookup').href = lookupLink(enabled ? $('custom-name').value : search.value);
+  $('rules-lookup').textContent = 'Browse D&D Beyond ↗';
   if (enabled) {
     $('custom-name').value = selection?.name || search.value;
+    $('rules-lookup').href = lookupLink($('custom-name').value);
     selection = null;
     $('selection').hidden = true;
     matches.hidden = true;
@@ -407,6 +426,10 @@ function setManual(enabled) {
 }
 
 search.addEventListener('input', () => void searchCatalog());
+$('custom-name').addEventListener('input', () => {
+  $('rules-lookup').href = lookupLink($('custom-name').value);
+  $('rules-lookup').textContent = 'Browse D&D Beyond ↗';
+});
 search.addEventListener('keydown', event => {
   if (event.key === 'ArrowDown' || event.key === 'Enter') {
     const firstMatch = matches.hidden ? null : matches.querySelector('button');

@@ -87,6 +87,13 @@ def build(source):
                 records.setdefault(key, [name, category_name(item, magic), details])
     for name, category, details in EXTRAS:
         records[name.casefold()] = [name, category, details]
+    core_index = source / "dmg-index.json"
+    if core_index.exists():
+        for item in json.loads(core_index.read_text(encoding="utf-8-sig")):
+            name = item["name"]
+            key = name.replace("’", "'").casefold()
+            category = "Potions" if item["type"].casefold() == "potion" else "Magic items"
+            records.setdefault(key, [name, category, "", item["link"]])
     return sorted(records.values(), key=lambda entry: entry[0].casefold())
 
 
